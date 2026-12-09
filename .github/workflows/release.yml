@@ -55,7 +55,8 @@ jobs:
       - name: Apply version
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: sed -i "s/^## Version:.*/## Version: $VERSION/" CityNotes.toc
+        run: |
+          sed -i "s/^## Version:.*/## Version: $VERSION/" CityNotes.toc
 
       - name: Build zip
         env:
