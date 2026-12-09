@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: CityNotes
+## Notes: A notepad that opens when you enter a city, if it has text. /cn or the minimap button.
+## Notes-esES: Un bloc de notas que se abre al entrar en una ciudad, si tiene texto. /cn o el botón del minimapa.
+## Notes-esMX: Un bloc de notas que se abre al entrar en una ciudad, si tiene texto. /cn o el botón del minimapa.
+## Author: Taeko
+## Version: 1.0.0
+## IconTexture: Interface\Icons\INV_Misc_Note_01
+## SavedVariablesPerCharacter: CityNotesDB
+
+CityNotes.lua

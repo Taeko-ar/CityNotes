@@ -1,0 +1,106 @@
+name: Release Build
+
+on:
+  push:
+    branches:
+      - 'release'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: release
+          fetch-depth: 0
+
+      - name: Compute version
+        id: version
+        run: |
+          CURRENT=$(sed -n 's/^## Version: *//p' CityNotes.toc | tr -d '\r')
+          PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          COMMIT_MSG=$(git log -1 --pretty=%B)
+
+          if [ -z "$PREV_TAG" ]; then
+            # First release ships the version already in the .toc.
+            VERSION="$CURRENT"
+          else
+            IFS=. read -r MAJOR MINOR PATCH <<< "$CURRENT"
+            if [[ "$COMMIT_MSG" == *"#major"* ]]; then
+              VERSION="$((MAJOR + 1)).0.0"
+            elif [[ "$COMMIT_MSG" == *"#minor"* ]]; then
+              VERSION="$MAJOR.$((MINOR + 1)).0"
+            else
+              VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
+            fi
+          fi
+
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "prev_tag=$PREV_TAG" >> $GITHUB_OUTPUT
+          echo "Next version: $VERSION (previous tag: ${PREV_TAG:-none})"
+
+      - name: Release notes
+        env:
+          PREV_TAG: ${{ steps.version.outputs.prev_tag }}
+        run: |
+          RANGE=${PREV_TAG:+$PREV_TAG..}HEAD
+          git log --no-merges --pretty='- %s' $RANGE | grep -v '\[skip ci\]' > notes.txt || true
+          [ -s notes.txt ] || echo "- CityNotes release." > notes.txt
+          cat notes.txt
+
+      - name: Apply version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: sed -i "s/^## Version:.*/## Version: $VERSION/" CityNotes.toc
+
+      - name: Build zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p build/CityNotes
+          cp CityNotes.lua CityNotes.toc LICENSE build/CityNotes/
+          cd build
+          zip -r "../CityNotes-v$VERSION.zip" CityNotes
+
+      - name: Commit and push version bump
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CityNotes.toc
+
+          git commit -m "Chore: bump version to $VERSION [skip ci]" || echo "No changes to commit"
+
+          git push origin HEAD:release || echo "No changes to push to release"
+          git push origin HEAD:main || echo "No changes to push to main"
+
+      - name: Publish release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ZIP="CityNotes-v$VERSION.zip"
+          HASH=$(sha256sum "$ZIP" | awk '{print $1}')
+
+          {
+            echo "### Release Checksums"
+            echo "Verified file integrity checksums for this release:"
+            echo ""
+            echo "| File Name | SHA-256 Checksum |"
+            echo "| --- | --- |"
+            echo "| \`$ZIP\` | \`$HASH\` |"
+            echo ""
+            echo "### Changes"
+            cat notes.txt
+          } > body.md
+
+          gh release create "v$VERSION" "$ZIP" \
+            --target "$(git rev-parse HEAD)" \
+            --title "Release v$VERSION" \
+            --notes-file body.md \
+            --repo "$GITHUB_REPOSITORY"
